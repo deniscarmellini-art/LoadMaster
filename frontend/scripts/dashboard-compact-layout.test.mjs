@@ -38,7 +38,7 @@ test('schede spedizioni Dashboard compatte su due righe, note accessibili e badg
   assert.match(upcoming, /dayShipments\.map\(\(shipment\)/);
 });
 
-test('Dashboard mostra una o cinque spedizioni, note e stati senza nasconderle', async () => {
+test('Dashboard mostra una o cinque spedizioni ancora attive, con note e stati', async () => {
   const server = await createServer({ root: fileURLToPath(new URL('..', import.meta.url)), configFile: false, server: { middlewareMode: true, watch: null, ws: false }, appType: 'custom' });
   try {
     const { default: UpcomingShipments } = await server.ssrLoadModule('/src/components/dashboard/UpcomingShipments.tsx');
@@ -47,7 +47,7 @@ test('Dashboard mostra una o cinque spedizioni, note e stati senza nasconderle',
       id: `SHIP-${index}`, persisted: true, loadId: `LOAD-${index}`, commessa: `COMM-${index}`, camion: `C${index + 1}`,
       cliente: index === 0 ? 'Cliente con denominazione molto lunga per verificare il troncamento' : `Cliente ${index}`,
       orderReference: null, plannedDepartureDate: date, actualDepartureDate: null, transportType: 'BILICO_ESSEPI',
-      transportDetailLabel: 'Bilico Essepi · trasportatore di prova', shipmentStatus: index === 1 ? 'IN_VIAGGIO' : 'PRONTA',
+      transportDetailLabel: 'Bilico Essepi · trasportatore di prova', shipmentStatus: index === 1 ? 'PIANIFICATA' : 'PRONTA',
       operationalStatus: index === 0 ? 'ATTESA_SPEDIZIONE' : index === 1 ? 'IN_CARICO' : null,
       notes: index === 0 ? 'Nota lunga di prova che deve essere consultabile integralmente con mouse e tastiera.' : null,
     }));

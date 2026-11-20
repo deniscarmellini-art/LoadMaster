@@ -8,6 +8,31 @@ import {renderToStaticMarkup} from 'react-dom/server';
 import {MenuList} from '@mui/material';
 import {runDashboardPrimaryAction,dashboardPrimaryLabel} from '../src/components/dashboard/dashboardPrimaryAction.ts';
 import {dashboardLoadForRow} from '../src/services/departureConfirmation.ts';
+import {getNextBusinessDays} from '../src/utils/businessDays.ts';
+
+test('riquadri giornalieri: la partenza rimuove soltanto la spedizione interessata', async () => {
+ const server = await createServer({root:fileURLToPath(new URL('..',import.meta.url)),configFile:false,server:{middlewareMode:true,watch:null,ws:false},appType:'custom'});
+ try {
+  const {default: UpcomingShipments} = await server.ssrLoadModule('/src/components/dashboard/UpcomingShipments.tsx');
+  const [today, nextDay] = getNextBusinessDays(new Date(), 4);
+  const waiting = {id:'P8',loadId:'L8',persisted:true,commessa:'265681',camion:'C8-',cliente:'Vivere il Legno',plannedDepartureDate:today.iso,shipmentStatus:'PRONTA',operationalStatus:'ATTESA_SPEDIZIONE'};
+  const sibling = {...waiting,id:'P9',loadId:'L9',camion:'C9-'};
+  const render = shipments => renderToStaticMarkup(React.createElement(UpcomingShipments,{shipments,carriers:[],transports:[],onOpenShipments:()=>{}}));
+  assert.match(render([waiting,sibling]), /265681 \/ C8-/);
+  const html = render([
+   {...waiting,operationalStatus:'SPEDITO',shipmentStatus:'IN_VIAGGIO',actualDepartureDate:'2026-11-20T09:00:00Z'},
+   sibling,
+   {...waiting,id:'P10',loadId:'L10',commessa:'265588',camion:'C1-',shipmentStatus:'CONCLUSA'},
+   {...waiting,id:'P11',loadId:'L11',camion:'C11-',operationalStatus:'SPEDITO',plannedDepartureDate:nextDay.iso},
+   {...waiting,id:'P12',loadId:'L12',camion:'C12-',actualDepartureDate:'2026-11-20T09:00:00Z',plannedDepartureDate:nextDay.iso},
+   {...waiting,id:'P13',loadId:'L13',camion:'C13-',shipmentStatus:'IN_VIAGGIO',plannedDepartureDate:nextDay.iso},
+  ]);
+  assert.match(html, /265681 \/ C9-/);
+  assert.doesNotMatch(html, /C8-|265588|C11-|C12-|C13-|SPEDITO/);
+ } finally {
+  await server.close();
+ }
+});
 
 test('azione primaria desktop/mobile in attesa visualizza il carico, senza aprire la partenza',()=>{
  const calls=[];const handlers=Object.fromEntries(['onViewLoad','onConfirmDeparture','onContinueLoad','onOpenHistory','onOpenScanning','onStartLoad'].map(name=>[name,()=>calls.push(name)]));

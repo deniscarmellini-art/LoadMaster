@@ -18,6 +18,7 @@ import { dashboardColors } from "../../theme/theme";
 import { getNextBusinessDays } from "../../utils/businessDays";
 import { operationalStatusPresentation } from "../../services/dashboardService";
 import { shipmentTransportLabel } from "../../services/shipmentTransportPresentation";
+import { shipmentHasDeparted } from "../../services/shipmentDeparture";
 
 interface Props {
   shipments: ShipmentItem[];
@@ -37,9 +38,7 @@ export const getOverdueShipments = (shipments: ShipmentItem[], today: Date) => {
   return shipments.filter(shipment =>
     shipment.persisted &&
     shipment.plannedDepartureDate && shipment.plannedDepartureDate < todayIso &&
-    !shipment.actualDepartureDate &&
-    shipment.shipmentStatus !== "CONCLUSA" && shipment.shipmentStatus !== "IN_VIAGGIO" &&
-    shipment.operationalStatus !== "SPEDITO",
+    !shipmentHasDeparted(shipment),
   ).sort((left, right) => left.plannedDepartureDate!.localeCompare(right.plannedDepartureDate!));
 };
 
@@ -97,8 +96,7 @@ export default function UpcomingShipments({
         {days.map(({ iso, date }) => {
           const dayShipments = shipments.filter(
             (shipment) =>
-              shipment.shipmentStatus !== "CONCLUSA" &&
-              shipment.plannedDepartureDate === iso,
+              shipment.plannedDepartureDate === iso && !shipmentHasDeparted(shipment),
           );
           const heading = date
             .toLocaleDateString("it-IT", {

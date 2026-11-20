@@ -117,8 +117,7 @@ function Dashboard({
         (row) =>
           !truckLoads.some(
             (load) =>
-              load.commessa === row.commessa &&
-              load.camion === row.camion &&
+              load.backendLoadId === row.id &&
               load.stato === "SPEDITO",
           ) && row.stato !== "Partita",
       ),

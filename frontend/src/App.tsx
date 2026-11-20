@@ -549,7 +549,7 @@ export default function App() {
                 ? departShipment(shipment.id, carrierId, operatorId)
                 : shipLoadingApi(load.loadId, carrierId, operatorId)
               );
-              await refreshScanningData();
+              await refreshAfterScanningMutation();
             }}
           />
         ) : page === "labels" ? (
