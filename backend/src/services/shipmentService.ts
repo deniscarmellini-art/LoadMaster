@@ -15,6 +15,7 @@ export class ShipmentService {
   }
   create(input: ShipmentInput) {
     this.validate(input);
+    this.validateDeliveryAddress(input.deliveryAddress);
     try {
       this.repo.validateTransportDetail(input);
       return this.repo.create(input);
@@ -25,6 +26,8 @@ export class ShipmentService {
   update(id: string, input: ShipmentUpdate) {
     if ("commessa" in input) {
       this.validate(input);
+      const previous=this.repo.find(id,false);
+      if(previous)this.validateDeliveryAddress(input.deliveryAddress===undefined?previous.deliveryAddress:input.deliveryAddress);
       if (typeof input.expectedUpdatedAt !== "string" || !input.expectedUpdatedAt.trim())
         throw new ApiError(400,"VALIDATION_ERROR","Revisione pianificazione obbligatoria");
     } else {
@@ -109,6 +112,9 @@ export class ShipmentService {
       throw error;
     }
     return { success: true };
+  }
+  private validateDeliveryAddress(value: unknown) {
+    if(typeof value!=="string"||!value.trim())throw new ApiError(400,"VALIDATION_ERROR","L'indirizzo di consegna è obbligatorio per l'emissione del DDT.");
   }
   private validate(input: ShipmentInput) {
     if (!input.commessa?.trim() || !input.cliente?.trim())

@@ -18,7 +18,7 @@ test("Ritira Cliente: modifica piano legacy con vettore previsto residuo, cambio
   db.prepare("INSERT INTO Loads(id,commessa,cliente,camion,stato,createdAt,updatedAt) VALUES('PICKUP-L','PICKUP','Cliente TEST','C1','DA_COMPLETARE',?,?)").run(at,at);
   db.prepare("INSERT INTO TransportAssignments(id,trailerId,loadId,source,stato,assignedAt,createdAt,updatedAt) VALUES('PICKUP-A',?,'PICKUP-L','LOAD','IMPEGNATO',?,?,?)").run(trailer,at,at,at);
   const input={loadId:'PICKUP-L',commessa:'PICKUP',cliente:'Cliente TEST',camion:'C1',transportType:'RITIRA_CLIENTE',plannedCarrierId:null,carrierId:null,notes:'Conservare'};
-  const created=await app.inject({method:"POST",url:"/api/shipments",payload:input});assert.equal(created.statusCode,200,created.body);
+  const created=await app.inject({method:"POST",url:"/api/shipments",payload:{deliveryAddress:"Via Test 1, 38100 Trento",...(input)}});assert.equal(created.statusCode,200,created.body);
   const id=created.json().id,url=`/api/shipments/${id}`;
   const update=async(payload:object)=>{const current=(await app.inject({method:"GET",url:"/api/shipments"})).json().find((plan:{id:string})=>plan.id===id)!;return app.inject({method:"PUT",url,payload:{...payload,expectedUpdatedAt:current.updatedAt}});};
   // Isolated fixture reproduces the existing TEST record, never an operational DB.
@@ -103,15 +103,15 @@ test("shared carrier API: independent combinations, edit, restart, inactive and 
   const carrier=(await app.inject({method:"GET",url:"/api/carriers"})).json()[0];
   const type=(await app.inject({method:"POST",url:"/api/client-vehicle-types",payload:{name:"Mezzo indipendente"}})).json();
   const input={commessa:"SHARED",cliente:"Cliente",transportType:"TERZI_PER_ESSEPI",plannedCarrierId:carrier.id,vehicleTypeId:type.id};
-  const response=await app.inject({method:"POST",url:"/api/shipments",payload:input});assert.equal(response.statusCode,200,response.body);
+  const response=await app.inject({method:"POST",url:"/api/shipments",payload:{deliveryAddress:"Via Test 1, 38100 Trento",...(input)}});assert.equal(response.statusCode,200,response.body);
   const plan=response.json();assert.equal(plan.plannedCarrierId,carrier.id);assert.equal(plan.vehicleTypeId,type.id);assert.equal(plan.transportDetailId,null);
   const invalid=await app.inject({method:"PUT",url:`/api/shipments/${plan.id}`,payload:{...input,vehicleTypeId:"unknown",expectedUpdatedAt:plan.updatedAt}});assert.equal(invalid.statusCode,400);
-  const bilico=await app.inject({method:"POST",url:"/api/shipments",payload:{commessa:"BILICO",cliente:"Cliente",transportType:"BILICO_ESSEPI",transportDetailId:carrier.id}});assert.equal(bilico.statusCode,200);assert.equal(bilico.json().plannedCarrierId,plan.plannedCarrierId);
-  const optional=await app.inject({method:"POST",url:"/api/shipments",payload:{commessa:"OPTIONAL",cliente:"Cliente",transportType:"TERZI_PER_ESSEPI"}});assert.equal(optional.statusCode,200);
+  const bilico=await app.inject({method:"POST",url:"/api/shipments",payload:{deliveryAddress:"Via Test 1, 38100 Trento",...({commessa:"BILICO",cliente:"Cliente",transportType:"BILICO_ESSEPI",transportDetailId:carrier.id})}});assert.equal(bilico.statusCode,200);assert.equal(bilico.json().plannedCarrierId,plan.plannedCarrierId);
+  const optional=await app.inject({method:"POST",url:"/api/shipments",payload:{deliveryAddress:"Via Test 1, 38100 Trento",...({commessa:"OPTIONAL",cliente:"Cliente",transportType:"TERZI_PER_ESSEPI"})}});assert.equal(optional.statusCode,200);
   const db=new DatabaseSync(config.databasePath);db.prepare("UPDATE Carriers SET active=0 WHERE id=?").run(carrier.id);db.prepare("UPDATE ClientVehicleTypes SET active=0 WHERE id=?").run(type.id);db.close();
   const current=(await app.inject({method:"GET",url:"/api/shipments"})).json().find((p:{id:string})=>p.id===plan.id)!;
   const retained=await app.inject({method:"PUT",url:`/api/shipments/${plan.id}`,payload:{...input,notes:"Updated",expectedUpdatedAt:current.updatedAt}});assert.equal(retained.statusCode,200,retained.body);
-  const inactive=await app.inject({method:"POST",url:"/api/shipments",payload:{...input,commessa:"INACTIVE"}});assert.equal(inactive.statusCode,400);
+  const inactive=await app.inject({method:"POST",url:"/api/shipments",payload:{deliveryAddress:"Via Test 1, 38100 Trento",...({...input,commessa:"INACTIVE"})}});assert.equal(inactive.statusCode,400);
   await app.close();app=await buildApp(config);
   const restored=(await app.inject({method:"GET",url:"/api/shipments"})).json().find((p:{id:string})=>p.id===plan.id);
   assert.equal(restored.vehicleTypeId,type.id);assert.equal(restored.plannedCarrierId,carrier.id);assert.equal(restored.notes,"Updated");

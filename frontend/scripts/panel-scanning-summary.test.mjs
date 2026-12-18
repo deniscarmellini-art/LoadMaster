@@ -23,3 +23,36 @@ test('riepilogo scansione: cambiando commessa cambia il riferimento, senza sosti
   assert.equal(panelScanningSummaryFields({...data,commessa:{riferimento:'Ordine B'}})[1][1],'Ordine B');
   assert.equal(panelScanningSummaryFields({...data,commessa:{riferimento:''}})[1][1],'—');
 });
+
+import { panelScanningSummaryColors, scanningCounterColors } from '../src/services/panelScanningSummary.ts';
+
+const counters=(expected=15,available=9,missing=6)=>({target:{cliente:'Cliente test',commessa:'TEST',camion:'C1'},commessa:{riferimento:'Solo presentazione'},expected,available,missing,packages:3});
+for(const [name,data,tone,missingTone] of [
+ ['incompleto',counters(), 'warning','error'],
+ ['completo',counters(15,15,0), 'success','success'],
+ ['anomalia',counters(15,16,0), 'error','success'],
+]) test('colori scansione: '+name+', senza alterare i valori',()=>{
+ const before=JSON.stringify(data),styles=panelScanningSummaryColors(data);
+ assert.deepEqual(styles.Previsti,scanningCounterColors[tone]);assert.deepEqual(styles.Disponibili,scanningCounterColors[tone]);
+ assert.deepEqual(styles.Mancanti,scanningCounterColors[missingTone]);assert.deepEqual(styles['Pacchi creati'],scanningCounterColors.packages);
+ assert.equal(JSON.stringify(data),before);
+});
+test('colori scansione: zero previsti non rappresenta un completamento',()=>{
+ const styles=panelScanningSummaryColors(counters(0,0,0));assert.equal(styles.Previsti,undefined);assert.equal(styles.Disponibili,undefined);assert.equal(styles.Mancanti,undefined);
+ assert.deepEqual(styles['Pacchi creati'],scanningCounterColors.packages);
+ assert.deepEqual(panelScanningSummaryColors(counters(0,1,0)).Previsti,scanningCounterColors.error);
+});
+for(const value of [undefined,null,NaN,Infinity,-1])test('colori scansione: conteggi non disponibili o non validi '+String(value),()=>{
+ const data={...counters(),expected:value,available:value,missing:value},styles=panelScanningSummaryColors(data);
+ assert.equal(styles.Previsti,undefined);assert.equal(styles.Disponibili,undefined);assert.equal(styles.Mancanti,undefined);
+ if(!Number.isFinite(value)||value===null)assert.equal(panelScanningSummaryFields(data)[4][1],'—');
+});
+test('colori scansione: aggiornamento derivato dai nuovi valori, senza stato memorizzato',()=>{
+ const data=counters();assert.deepEqual(panelScanningSummaryColors(data).Previsti,scanningCounterColors.warning);
+ data.available=15;data.missing=0;assert.deepEqual(panelScanningSummaryColors(data).Previsti,scanningCounterColors.success);
+ data.available=16;assert.deepEqual(panelScanningSummaryColors(data).Previsti,scanningCounterColors.error);
+});
+test('colori scansione: numeri ed etichette con contrasto almeno 7:1',()=>{
+ const luminance=hex=>{const [r,g,b]=hex.slice(1).match(/../g).map(x=>parseInt(x,16)/255).map(v=>v<=.04045?v/12.92:((v+.055)/1.055)**2.4);return .2126*r+.7152*g+.0722*b;};
+ for(const {background,color} of Object.values(scanningCounterColors)){const a=luminance(background),b=luminance(color);assert((Math.max(a,b)+.05)/(Math.min(a,b)+.05)>=7);}
+});

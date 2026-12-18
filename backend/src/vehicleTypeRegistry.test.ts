@@ -34,18 +34,18 @@ test("vehicle types: inactive selection retained on saved plans, excluded from n
   const carrier=(await app.inject({method:"GET",url:"/api/carriers"})).json()[0];
   const created=await app.inject({method:"POST",url:"/api/client-vehicle-types",payload:{name:"Autotreno"}});const type=created.json();
   const input={commessa:"VEHICLE",cliente:"Cliente",transportType:"TERZI_PER_ESSEPI",plannedCarrierId:carrier.id,vehicleTypeId:type.id};
-  const plan=await app.inject({method:"POST",url:"/api/shipments",payload:input});assert.equal(plan.statusCode,200);
+  const plan=await app.inject({method:"POST",url:"/api/shipments",payload:{deliveryAddress:"Via Test 1, 38100 Trento",...(input)}});assert.equal(plan.statusCode,200);
   const id=plan.json().id;
   assert.equal((await app.inject({method:"PUT",url:`/api/client-vehicle-types/${type.id}`,payload:{name:"Autotreno lungo"}})).statusCode,200);
   assert.equal((await app.inject({method:"PATCH",url:`/api/client-vehicle-types/${type.id}`,payload:{active:false}})).statusCode,200);
-  const rejected=await app.inject({method:"POST",url:"/api/shipments",payload:{...input,commessa:"NEW"}});assert.equal(rejected.statusCode,400);
+  const rejected=await app.inject({method:"POST",url:"/api/shipments",payload:{deliveryAddress:"Via Test 1, 38100 Trento",...({...input,commessa:"NEW"})}});assert.equal(rejected.statusCode,400);
   const current=(await app.inject({method:"GET",url:"/api/shipments"})).json().find((p:{id:string})=>p.id===id)!;
   const retained=await app.inject({method:"PUT",url:`/api/shipments/${id}`,payload:{...input,notes:"Saved inactive selection",expectedUpdatedAt:current.updatedAt}});assert.equal(retained.statusCode,200,retained.body);
   await app.close();app=await buildApp(cfg);
   const restoredType=(await app.inject({method:"GET",url:"/api/client-vehicle-types"})).json().find((t:{id:string})=>t.id===type.id);assert.equal(restoredType.name,"Autotreno lungo");assert.equal(restoredType.active,false);
   const restored=(await app.inject({method:"GET",url:"/api/shipments"})).json().find((p:{id:string})=>p.id===id);assert.equal(restored.vehicleTypeId,type.id);assert.equal(restored.plannedCarrierId,carrier.id);
   await app.inject({method:"PATCH",url:`/api/client-vehicle-types/${type.id}`,payload:{active:true}});
-  assert.equal((await app.inject({method:"POST",url:"/api/shipments",payload:{...input,commessa:"NEW-ACTIVE"}})).statusCode,200);
+  assert.equal((await app.inject({method:"POST",url:"/api/shipments",payload:{deliveryAddress:"Via Test 1, 38100 Trento",...({...input,commessa:"NEW-ACTIVE"})}})).statusCode,200);
  } finally {await app.close();}
 });
 

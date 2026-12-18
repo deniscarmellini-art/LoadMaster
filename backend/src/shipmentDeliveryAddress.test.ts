@@ -1,3 +1,4 @@
+import { ShipmentRepository } from "./repositories/shipmentRepository.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { mkdtempSync } from "node:fs";
@@ -25,28 +26,37 @@ test("indirizzo: migration legacy nullable, idempotente e senza inferenze dal cl
   } finally { db.close(); }
 });
 
-test("indirizzo API: facoltativo, modifica, omissione legacy, cancellazione e validazione tipo", async () => {
-  const app = await buildApp(config());
-  try {
-    const empty = await app.inject({method:"POST",url:"/api/shipments",payload:input});
-    assert.equal(empty.statusCode,200);assert.equal(empty.json().deliveryAddress,null);
-    const id = empty.json().id;
-    const update = async (body:object) => {
-      const current=(await app.inject({method:"GET",url:"/api/shipments"})).json().find((plan:{id:string})=>plan.id===id)!;
-      return app.inject({method:"PUT",url:`/api/shipments/${id}`,payload:{...body,expectedUpdatedAt:current.updatedAt}});
-    };
-    assert.equal((await update({...input,deliveryAddress:`  ${address}  `})).json().deliveryAddress,address);
-    assert.equal((await update({...input,cliente:"Cliente modificato"})).json().deliveryAddress,address);
-    assert.equal((await update({...input,deliveryAddress:{street:"invalid object"}})).statusCode,400);
-    let plan = (await app.inject({method:"GET",url:"/api/shipments"})).json().find((p:{id:string})=>p.id===id);
-    assert.equal(plan.deliveryAddress,address);
-    const moved = await app.inject({method:"PUT",url:`/api/shipments/${id}`,payload:{plannedDepartureDate:"2026-10-21",expectedUpdatedAt:plan.updatedAt}});
-    assert.equal(moved.statusCode,200);assert.equal(moved.json().deliveryAddress,address);
-    assert.equal((await update({...input,deliveryAddress:null})).json().deliveryAddress,null);
-    assert.equal((await update({...input,deliveryAddress:" \n "})).json().deliveryAddress,null);
-    plan = (await app.inject({method:"GET",url:"/api/shipments"})).json().find((p:{id:string})=>p.id===id);
-    assert.equal(plan.deliveryAddress,null);
-  } finally { await app.close(); }
+for (const mode of ["BILICO_ESSEPI", "RITIRA_CLIENTE", "TERZI_PER_ESSEPI"] as const) {
+  test(`indirizzo obbligatorio API: creazione e modifica ${mode}`, async () => {
+    const app = await buildApp(config());
+    try {
+      for (const deliveryAddress of [undefined, null, "", "   ", " \n\t "]) {
+        const rejected=await app.inject({method:"POST",url:"/api/shipments",payload:{...input,transportType:mode,deliveryAddress}});
+        assert.equal(rejected.statusCode,400,rejected.body);assert.equal(rejected.json().error.code,"VALIDATION_ERROR");
+        assert.equal(rejected.json().error.message,"L'indirizzo di consegna è obbligatorio per l'emissione del DDT.");
+      }
+      const saved=await app.inject({method:"POST",url:"/api/shipments",payload:{...input,transportType:mode,deliveryAddress:`  ${address}  `}});
+      assert.equal(saved.statusCode,200,saved.body);assert.equal(saved.json().deliveryAddress,address);const id=saved.json().id;
+      const current=async()=>(await app.inject({method:"GET",url:"/api/shipments"})).json().find((p:{id:string})=>p.id===id)!;
+      for(const value of [null,""," \n "]){const p=await current();const result=await app.inject({method:"PUT",url:`/api/shipments/${id}`,payload:{...input,transportType:mode,deliveryAddress:value,expectedUpdatedAt:p.updatedAt}});assert.equal(result.statusCode,400,result.body);assert.equal((await current()).deliveryAddress,address);}
+      let p=await current();const omission=await app.inject({method:"PUT",url:`/api/shipments/${id}`,payload:{...input,transportType:mode,notes:"Modifica manuale senza ripetere indirizzo",expectedUpdatedAt:p.updatedAt}});assert.equal(omission.statusCode,200,omission.body);assert.equal(omission.json().deliveryAddress,address);
+      p=await current();const badType=await app.inject({method:"PUT",url:`/api/shipments/${id}`,payload:{...input,transportType:mode,deliveryAddress:{street:"invalid"},expectedUpdatedAt:p.updatedAt}});assert.equal(badType.statusCode,400);
+      p=await current();const moved=await app.inject({method:"PUT",url:`/api/shipments/${id}`,payload:{plannedDepartureDate:"2026-10-21",expectedUpdatedAt:p.updatedAt}});assert.equal(moved.statusCode,200,moved.body);assert.equal(moved.json().deliveryAddress,address);
+    } finally {await app.close();}
+  });
+}
+test("indirizzo storico nullo: consultazione e cambio data compatibili, modifica manuale richiede indirizzo",async()=>{
+  const cfg=config(),app=await buildApp(cfg);let id="";
+  try{
+    // Historical fixture only: the API no longer creates this incomplete record.
+    const db=new DatabaseSync(cfg.databasePath);
+    try{const before=db.prepare("SELECT sql FROM sqlite_master ORDER BY name").all();const repo=new ShipmentRepository(db);id=repo.create({...input,transportType:"RITIRA_CLIENTE",deliveryAddress:null}).id;assert.deepEqual(db.prepare("SELECT sql FROM sqlite_master ORDER BY name").all(),before);}finally{db.close();}
+    const current=async()=>(await app.inject({method:"GET",url:"/api/shipments"})).json().find((p:{id:string})=>p.id===id)!;
+    let p=await current();assert.equal(p.deliveryAddress,null);
+    const moved=await app.inject({method:"PUT",url:`/api/shipments/${id}`,payload:{plannedDepartureDate:"2026-10-22",expectedUpdatedAt:p.updatedAt}});assert.equal(moved.statusCode,200,moved.body);assert.equal(moved.json().deliveryAddress,null);
+    p=await current();const manual=await app.inject({method:"PUT",url:`/api/shipments/${id}`,payload:{...input,notes:"Modifica manuale",expectedUpdatedAt:p.updatedAt}});assert.equal(manual.statusCode,400,manual.body);assert.equal((await current()).deliveryAddress,null);
+    p=await current();const repaired=await app.inject({method:"PUT",url:`/api/shipments/${id}`,payload:{...input,deliveryAddress:address,expectedUpdatedAt:p.updatedAt}});assert.equal(repaired.statusCode,200,repaired.body);assert.equal(repaired.json().deliveryAddress,address);
+  }finally{await app.close();}
 });
 
 test("indirizzo: pianificazione manuale, collegamento al carico, partenza reale e riavvio", async () => {

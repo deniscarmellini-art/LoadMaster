@@ -124,7 +124,7 @@ test("calendario: cambio sola data persistente, nessuna modifica operativa e con
     const session=(await app.inject({method:"POST",url:`/api/loads/${load.id}/loading-session`,payload:{operatorId:op.id,destinationType:"TRASPORTATORE",transportMode:"RITIRA_CLIENTE"}})).json<{id:string}>();
     await app.inject({method:"POST",url:`/api/loading-sessions/${session.id}/units`,payload:{operatorId:op.id,unitType:"PANEL",panelId:load.pannelli[0]!.id}});
     const input={loadId:load.id,commessa:"COMM-TEST",cliente:"Cliente Test",camion:"C1-",transportType:"RITIRA_CLIENTE",notes:"Conservare nota",orderReference:"RIF-MANUALE",plannedLoadingDate:"2026-10-01",plannedDepartureDate:"2026-10-02"};
-    const plan=(await app.inject({method:"POST",url:"/api/shipments",payload:input})).json<ShipmentRecord>();
+    const plan=(await app.inject({method:"POST",url:"/api/shipments",payload:{deliveryAddress:"Via Test 1, 38100 Trento",...(input)}})).json<ShipmentRecord>();
     assert.equal(plan.operationalStatus,"ATTESA_SPEDIZIONE");
     const snapshot=()=>Object.fromEntries(["Loads","Panels","Packages","LoadingSessions","LoadingUnits","TransportAssignments","OperationalEvents"].map(table=>[table,db.prepare(`SELECT * FROM ${table} ORDER BY id`).all()]));
     const before=snapshot(),beforePlan=db.prepare("SELECT * FROM ShipmentPlans WHERE id=?").get(plan.id)!;
@@ -159,7 +159,7 @@ test("pianificazione manuale prima dell'import: stessa entita, dati preservati e
   try {
     const detail=(await app.inject({method:"POST",url:"/api/third-party-transport-modes",payload:{name:"Angeli Motrice",active:true,sortOrder:0}})).json<{id:string}>();
     const input={commessa:"265609",cliente:"Cliente manuale",camion:" c1- ",plannedLoadingDate:"2026-10-01",plannedDepartureDate:"2026-10-02",transportType:"TERZI_PER_ESSEPI",transportDetailId:detail.id,notes:"Accesso dal retro",orderReference:"RIF MANUALE"};
-    const plan=(await app.inject({method:"POST",url:"/api/shipments",payload:input})).json<ShipmentRecord>();
+    const plan=(await app.inject({method:"POST",url:"/api/shipments",payload:{deliveryAddress:"Via Test 1, 38100 Trento",...(input)}})).json<ShipmentRecord>();
     const payload={...importedLoad([importedPanel("P1","C1-"),importedPanel("P2","C1-")]),commessa:"265609",cliente:"Cliente ufficiale",riferimentoOrdine:"ALTRO RIF"};
     const imported=await app.inject({method:"POST",url:"/api/loads/import",payload});assert.equal(imported.statusCode,201);
     const load=imported.json<Array<{id:string;pannelli:Array<{id:string;peso:number;volume:number}>}>>()[0]!;
@@ -428,7 +428,7 @@ test("trasportatore previsto separato dall'effettivo, modificabile e cancellabil
     const load=(await app.inject({method:"POST",url:"/api/loads/import",payload:importedLoad([importedPanel("PLAN-CARRIER","C1")])})).json<Array<{id:string;commessa:string;cliente:string;camion:string;pannelli:Array<{id:string}>}>>()[0]!;
     const input={loadId:load.id,commessa:load.commessa,cliente:load.cliente,camion:load.camion,transportType:"BILICO_ESSEPI",plannedCarrierId:carriers[0]!.id};
     const updatePlan=async(id:string,payload:object)=>{const current=(await app.inject({method:"GET",url:"/api/shipments"})).json<Array<{id:string;updatedAt:string}>>().find(item=>item.id===id)!;return app.inject({method:"PUT",url:`/api/shipments/${id}`,payload:{...payload,expectedUpdatedAt:current.updatedAt}});};
-    const created=await app.inject({method:"POST",url:"/api/shipments",payload:input});
+    const created=await app.inject({method:"POST",url:"/api/shipments",payload:{deliveryAddress:"Via Test 1, 38100 Trento",...(input)}});
     assert.equal(created.statusCode,200);
     const plan=created.json<{id:string;plannedCarrierId:string;carrierId:null;trailerId:null}>();
     assert.equal(plan.plannedCarrierId,carriers[0]!.id);assert.equal(plan.carrierId,null);assert.equal(plan.trailerId,null);
@@ -437,7 +437,7 @@ test("trasportatore previsto separato dall'effettivo, modificabile e cancellabil
     assert.equal((await updatePlan(plan.id,{...input,plannedCarrierId:"missing"})).statusCode,400);
     assert.equal((await updatePlan(plan.id,{...input,transportType:"RITIRA_CLIENTE"})).statusCode,400);
     assert.equal((await app.inject({method:"DELETE",url:`/api/shipments/${plan.id}`})).statusCode,200);
-    const second=(await app.inject({method:"POST",url:"/api/shipments",payload:input})).json<{id:string}>();
+    const second=(await app.inject({method:"POST",url:"/api/shipments",payload:{deliveryAddress:"Via Test 1, 38100 Trento",...(input)}})).json<{id:string}>();
     await app.inject({method:"PATCH",url:`/api/panels/${load.pannelli[0]!.id}/close-single`,payload:{operatorId:operator.id}});
     const session=(await app.inject({method:"POST",url:`/api/loads/${load.id}/loading-session`,payload:{operatorId:operator.id,destinationType:"RIMORCHIO_ESSEPI",trailerId:trailer.id}})).json<{id:string}>();
     await app.inject({method:"POST",url:`/api/loading-sessions/${session.id}/units`,payload:{unitType:"PANEL",panelId:load.pannelli[0]!.id,operatorId:operator.id}});
@@ -461,9 +461,9 @@ test("la nuova pianificazione precompila il riferimento ordine dal carico quando
     const load=(await app.inject({method:"POST",url:"/api/loads/import",payload:importedLoad([importedPanel("ORDER-REF","C1")])})).json<Array<{id:string;commessa:string;cliente:string;camion:string}>>()[0]!;
     const virtual=(await app.inject({method:"GET",url:"/api/shipments"})).json<Array<{loadId:string|null;orderReference:string|null}>>().find(item=>item.loadId===load.id)!;
     assert.equal(virtual.orderReference,"RIF-01");
-    const planned=(await app.inject({method:"POST",url:"/api/shipments",payload:{loadId:load.id,commessa:load.commessa,cliente:load.cliente,camion:load.camion,transportType:"RITIRA_CLIENTE"}})).json<{orderReference:string|null}>();
+    const planned=(await app.inject({method:"POST",url:"/api/shipments",payload:{deliveryAddress:"Via Test 1, 38100 Trento",...({loadId:load.id,commessa:load.commessa,cliente:load.cliente,camion:load.camion,transportType:"RITIRA_CLIENTE"})}})).json<{orderReference:string|null}>();
     assert.equal(planned.orderReference,"RIF-01");
-    const manual=(await app.inject({method:"POST",url:"/api/shipments",payload:{commessa:"MANUAL-REF",cliente:"Cliente",camion:"C2",transportType:"TERZI_PER_ESSEPI"}})).json<{orderReference:string|null}>();
+    const manual=(await app.inject({method:"POST",url:"/api/shipments",payload:{deliveryAddress:"Via Test 1, 38100 Trento",...({commessa:"MANUAL-REF",cliente:"Cliente",camion:"C2",transportType:"TERZI_PER_ESSEPI"})}})).json<{orderReference:string|null}>();
     assert.equal(manual.orderReference,null);
   }finally{await app.close();}
 });
@@ -475,7 +475,7 @@ test("riferimento pianificazione indipendente, facoltativo e persistente anche d
   try {
     const load=(await app.inject({method:"POST",url:"/api/loads/import",payload:importedLoad([importedPanel("REF-INDEPENDENT","C1")])})).json<Array<{id:string;commessa:string;cliente:string;camion:string}>>()[0]!;
     const input={loadId:load.id,commessa:load.commessa,cliente:load.cliente,camion:load.camion,transportType:"RITIRA_CLIENTE"};
-    const created=await app.inject({method:"POST",url:"/api/shipments",payload:input});
+    const created=await app.inject({method:"POST",url:"/api/shipments",payload:{deliveryAddress:"Via Test 1, 38100 Trento",...(input)}});
     assert.equal(created.statusCode,200);
     const plan=created.json<{id:string;orderReference:string|null}>();
     assert.equal(plan.orderReference,"RIF-01");
@@ -496,7 +496,7 @@ test("riferimento pianificazione indipendente, facoltativo e persistente anche d
     await app.close();
     app=await buildApp({...config,databasePath});
     assert.equal(await read(),null);
-    const manual=await app.inject({method:"POST",url:"/api/shipments",payload:{commessa:"REF-MANUAL",cliente:"Cliente",transportType:"TERZI_PER_ESSEPI",orderReference:"INSERITO"}});
+    const manual=await app.inject({method:"POST",url:"/api/shipments",payload:{deliveryAddress:"Via Test 1, 38100 Trento",...({commessa:"REF-MANUAL",cliente:"Cliente",transportType:"TERZI_PER_ESSEPI",orderReference:"INSERITO"})}});
     assert.equal(manual.statusCode,200);assert.equal(manual.json().orderReference,"INSERITO");
     // Simulate the old schema and verify one-time backfill on reopening.
     await app.close();
@@ -521,7 +521,7 @@ test("carico: effettivi separati dal previsto, rimorchio da Trasporti e riapertu
     const carriers=(await app.inject({method:"GET",url:"/api/carriers"})).json<Array<{id:string}>>();
     const trailer=(await app.inject({method:"GET",url:"/api/trailers"})).json<Array<{id:string}>>()[0]!;
     const load=(await app.inject({method:"POST",url:"/api/loads/import",payload:importedLoad([importedPanel("ACTUAL","C1")])})).json<Array<{id:string;pannelli:Array<{id:string}>}>>()[0]!;
-    const planned=(await app.inject({method:"POST",url:"/api/shipments",payload:{loadId:load.id,commessa:"COMM-TEST",cliente:"Cliente Test",camion:"C1",transportType:"BILICO_ESSEPI",transportDetailId:carriers[0]!.id}})).json<{id:string}>();
+    const planned=(await app.inject({method:"POST",url:"/api/shipments",payload:{deliveryAddress:"Via Test 1, 38100 Trento",...({loadId:load.id,commessa:"COMM-TEST",cliente:"Cliente Test",camion:"C1",transportType:"BILICO_ESSEPI",transportDetailId:carriers[0]!.id})}})).json<{id:string}>();
     const base={operatorId:operator.id,destinationType:"RIMORCHIO_ESSEPI",transportMode:"BILICO_ESSEPI"};
     const created=await app.inject({method:"POST",url:`/api/loads/${load.id}/loading-session`,payload:{...base,trailerId:trailer.id}});
     assert.equal(created.statusCode,201);
@@ -757,9 +757,9 @@ test("le spedizioni future manuali sono persistenti e non creano carichi operati
   const databasePath=join(directory,"shipments.sqlite");
   try{
     const first=await buildApp({...config,databasePath});
-    const created=await first.inject({method:"POST",url:"/api/shipments",payload:{commessa:"265700",cliente:"ROSSI",camion:"C1",plannedLoadingDate:"2026-09-10",plannedDepartureDate:"2026-09-12",transportType:"BILICO_ESSEPI",trailerId:null,carrierId:null,notes:"Pianificazione futura"}});
+    const created=await first.inject({method:"POST",url:"/api/shipments",payload:{deliveryAddress:"Via Test 1, 38100 Trento",...({commessa:"265700",cliente:"ROSSI",camion:"C1",plannedLoadingDate:"2026-09-10",plannedDepartureDate:"2026-09-12",transportType:"BILICO_ESSEPI",trailerId:null,carrierId:null,notes:"Pianificazione futura"})}});
     assert.equal(created.statusCode,200);assert.equal(created.json<{shipmentStatus:string;trailerId:string|null}>().shipmentStatus,"PIANIFICATA");assert.equal(created.json<{trailerId:string|null}>().trailerId,null);
-    const pickup=await first.inject({method:"POST",url:"/api/shipments",payload:{commessa:"265701",cliente:"BIANCHI",camion:"C2",plannedDepartureDate:null,transportType:"RITIRA_CLIENTE",trailerId:null,carrierId:null}});assert.equal(pickup.statusCode,200);
+    const pickup=await first.inject({method:"POST",url:"/api/shipments",payload:{deliveryAddress:"Via Test 1, 38100 Trento",...({commessa:"265701",cliente:"BIANCHI",camion:"C2",plannedDepartureDate:null,transportType:"RITIRA_CLIENTE",trailerId:null,carrierId:null})}});assert.equal(pickup.statusCode,200);
     assert.deepEqual((await first.inject({method:"GET",url:"/api/loads"})).json(),[]);
     const trailer=(await first.inject({method:"GET",url:"/api/trailers"})).json<Array<{id:string}>>()[0]!;const reserved=await first.inject({method:"POST",url:`/api/trailers/${trailer.id}/reservation`,payload:{commessa:"265700",cliente:"ROSSI",carico:"C1",plannedDepartureDate:"2026-09-12"}});assert.equal(reserved.statusCode,200);const assigned=(await first.inject({method:"GET",url:"/api/shipments"})).json<Array<{commessa:string;trailerId:string|null}>>().find(item=>item.commessa==="265700");assert.equal(assigned?.trailerId,trailer.id);
     await first.close();
@@ -773,7 +773,7 @@ test("le spedizioni future manuali sono persistenti e non creano carichi operati
 test("la modifica completa di una pianificazione richiede la revisione corrente",async()=>{
   const app=await buildApp(config);
   try{
-    const created=await app.inject({method:"POST",url:"/api/shipments",payload:{commessa:"REVISION-1",cliente:"Cliente iniziale",camion:"C1",plannedDepartureDate:"2026-11-02",transportType:"RITIRA_CLIENTE"}});
+    const created=await app.inject({method:"POST",url:"/api/shipments",payload:{deliveryAddress:"Via Test 1, 38100 Trento",...({commessa:"REVISION-1",cliente:"Cliente iniziale",camion:"C1",plannedDepartureDate:"2026-11-02",transportType:"RITIRA_CLIENTE"})}});
     assert.equal(created.statusCode,200,created.body);
     const plan=created.json<ShipmentRecord>();
     assert.ok(plan.updatedAt);
@@ -799,7 +799,7 @@ test("la modifica completa di una pianificazione richiede la revisione corrente"
 test("elimina solo una pianificazione non partita e conserva carico ed elementi",async()=>{
   const app=await buildApp(config);
   const load=(await app.inject({method:"POST",url:"/api/loads/import",payload:{...importedLoad([importedPanel("PLAN-1","C1")]),commessa:"PLAN-DELETE"}})).json<Array<{id:string;pannelli:Array<{id:string}>}>>()[0]!;
-  const plan=(await app.inject({method:"POST",url:"/api/shipments",payload:{loadId:load.id,commessa:"PLAN-DELETE",cliente:"Cliente Test",camion:"C1",plannedDepartureDate:"2026-09-20",transportType:"RITIRA_CLIENTE",trailerId:null,carrierId:null}})).json<{id:string}>();
+  const plan=(await app.inject({method:"POST",url:"/api/shipments",payload:{deliveryAddress:"Via Test 1, 38100 Trento",...({loadId:load.id,commessa:"PLAN-DELETE",cliente:"Cliente Test",camion:"C1",plannedDepartureDate:"2026-09-20",transportType:"RITIRA_CLIENTE",trailerId:null,carrierId:null})}})).json<{id:string}>();
   const removed=await app.inject({method:"DELETE",url:`/api/shipments/${plan.id}`});
   assert.equal(removed.statusCode,200);assert.equal(removed.json<{success:boolean}>().success,true);
   const shipments=(await app.inject({method:"GET",url:"/api/shipments"})).json<Array<{id:string;persisted:boolean;loadId:string}>>();
@@ -816,7 +816,7 @@ test("rifiuta la cancellazione di una pianificazione con partenza consolidata",a
   const carrier=(await app.inject({method:"GET",url:"/api/carriers"})).json<Array<{id:string}>>()[0]!;
   const load=(await app.inject({method:"POST",url:"/api/loads/import",payload:{...importedLoad([importedPanel("PLAN-SHIPPED","C2")]),commessa:"PLAN-CONSOLIDATED"}})).json<Array<{id:string;pannelli:Array<{id:string}>}>>()[0]!;
   await app.inject({method:"PATCH",url:`/api/panels/${load.pannelli[0]!.id}/close-single`,payload:{operatorId:operator.id}});
-  const plan=(await app.inject({method:"POST",url:"/api/shipments",payload:{loadId:load.id,commessa:"PLAN-CONSOLIDATED",cliente:"Cliente Test",camion:"C2",plannedDepartureDate:"2026-09-20",transportType:"RITIRA_CLIENTE",trailerId:null,carrierId:null}})).json<{id:string}>();
+  const plan=(await app.inject({method:"POST",url:"/api/shipments",payload:{deliveryAddress:"Via Test 1, 38100 Trento",...({loadId:load.id,commessa:"PLAN-CONSOLIDATED",cliente:"Cliente Test",camion:"C2",plannedDepartureDate:"2026-09-20",transportType:"RITIRA_CLIENTE",trailerId:null,carrierId:null})}})).json<{id:string}>();
   const session=(await app.inject({method:"POST",url:`/api/loads/${load.id}/loading-session`,payload:{operatorId:operator.id,destinationType:"TRASPORTATORE",carrierId:carrier.id}})).json<{id:string}>();
   await app.inject({method:"POST",url:`/api/loading-sessions/${session.id}/units`,payload:{unitType:"PANEL",panelId:load.pannelli[0]!.id,operatorId:operator.id}});
   seedDepartureDdtForApp(app,session.id);
@@ -833,10 +833,10 @@ test("la prima partenza prevista resta originale e le modifiche sono persistenti
   const directory=mkdtempSync(join(tmpdir(),"shipment-departure-history-"));const persistentConfig={...config,databasePath:join(directory,"shipment-history.sqlite")};
   try{const first=await buildApp(persistentConfig);
     const base={commessa:"HISTORY-1",cliente:"Cliente",camion:"C1",transportType:"BILICO_ESSEPI",trailerId:null,carrierId:null};
-    const created=(await first.inject({method:"POST",url:"/api/shipments",payload:{...base,plannedDepartureDate:"2026-08-29"}})).json<{id:string;updatedAt:string;plannedDepartureDate:string;originalPlannedDepartureDate:string;plannedDepartureDateChangedAt:string|null}>();assert.equal(created.plannedDepartureDate,"2026-08-29");assert.equal(created.originalPlannedDepartureDate,"2026-08-29");assert.equal(created.plannedDepartureDateChangedAt,null);
+    const created=(await first.inject({method:"POST",url:"/api/shipments",payload:{deliveryAddress:"Via Test 1, 38100 Trento",...({...base,plannedDepartureDate:"2026-08-29"})}})).json<{id:string;updatedAt:string;plannedDepartureDate:string;originalPlannedDepartureDate:string;plannedDepartureDateChangedAt:string|null}>();assert.equal(created.plannedDepartureDate,"2026-08-29");assert.equal(created.originalPlannedDepartureDate,"2026-08-29");assert.equal(created.plannedDepartureDateChangedAt,null);
     const changedResponse=await first.inject({method:"PUT",url:`/api/shipments/${created.id}`,payload:{...base,plannedDepartureDate:"2026-08-31",expectedUpdatedAt:created.updatedAt}});assert.equal(changedResponse.statusCode,200,changedResponse.body);const changed=changedResponse.json<{updatedAt:string;originalPlannedDepartureDate:string;plannedDepartureDateChangedAt:string|null}>();assert.equal(changed.originalPlannedDepartureDate,"2026-08-29");assert.ok(changed.plannedDepartureDateChangedAt);
     const changedAgainResponse=await first.inject({method:"PUT",url:`/api/shipments/${created.id}`,payload:{...base,plannedDepartureDate:"2026-09-02",expectedUpdatedAt:changed.updatedAt}});assert.equal(changedAgainResponse.statusCode,200,changedAgainResponse.body);const changedAgain=changedAgainResponse.json<{plannedDepartureDate:string;originalPlannedDepartureDate:string;plannedDepartureDateChangedAt:string|null}>();assert.equal(changedAgain.plannedDepartureDate,"2026-09-02");assert.equal(changedAgain.originalPlannedDepartureDate,"2026-08-29");assert.ok(changedAgain.plannedDepartureDateChangedAt);
-    const laterBase={commessa:"HISTORY-2",cliente:"Cliente",camion:"C2",transportType:"RITIRA_CLIENTE",trailerId:null,carrierId:null};const withoutDate=(await first.inject({method:"POST",url:"/api/shipments",payload:{...laterBase,plannedDepartureDate:null}})).json<{id:string;updatedAt:string}>();const firstDateResponse=await first.inject({method:"PUT",url:`/api/shipments/${withoutDate.id}`,payload:{...laterBase,plannedDepartureDate:"2026-09-10",expectedUpdatedAt:withoutDate.updatedAt}});assert.equal(firstDateResponse.statusCode,200,firstDateResponse.body);const firstDate=firstDateResponse.json<{originalPlannedDepartureDate:string;plannedDepartureDateChangedAt:string|null}>();assert.equal(firstDate.originalPlannedDepartureDate,"2026-09-10");assert.equal(firstDate.plannedDepartureDateChangedAt,null);
+    const laterBase={commessa:"HISTORY-2",cliente:"Cliente",camion:"C2",transportType:"RITIRA_CLIENTE",trailerId:null,carrierId:null};const withoutDate=(await first.inject({method:"POST",url:"/api/shipments",payload:{deliveryAddress:"Via Test 1, 38100 Trento",...({...laterBase,plannedDepartureDate:null})}})).json<{id:string;updatedAt:string}>();const firstDateResponse=await first.inject({method:"PUT",url:`/api/shipments/${withoutDate.id}`,payload:{...laterBase,plannedDepartureDate:"2026-09-10",expectedUpdatedAt:withoutDate.updatedAt}});assert.equal(firstDateResponse.statusCode,200,firstDateResponse.body);const firstDate=firstDateResponse.json<{originalPlannedDepartureDate:string;plannedDepartureDateChangedAt:string|null}>();assert.equal(firstDate.originalPlannedDepartureDate,"2026-09-10");assert.equal(firstDate.plannedDepartureDateChangedAt,null);
     await first.close();const second=await buildApp(persistentConfig);const restored=(await second.inject({method:"GET",url:"/api/shipments"})).json<Array<{commessa:string;plannedDepartureDate:string;originalPlannedDepartureDate:string;plannedDepartureDateChangedAt:string|null}>>().find(item=>item.commessa==="HISTORY-1")!;assert.equal(restored.plannedDepartureDate,"2026-09-02");assert.equal(restored.originalPlannedDepartureDate,"2026-08-29");assert.ok(restored.plannedDepartureDateChangedAt);await second.close();
   }finally{rmSync(directory,{recursive:true,force:true});}
 });
@@ -844,7 +844,7 @@ test("la prima partenza prevista resta originale e le modifiche sono persistenti
 test("le prenotazioni manuali persistono e vengono convertite nel carico reale",async()=>{
   const directory=mkdtempSync(join(tmpdir(),"manual-transport-"));const persistentConfig={...config,databasePath:join(directory,"transport.sqlite")};
   try{const first=await buildApp(persistentConfig);const trailers=(await first.inject({method:"GET",url:"/api/trailers"})).json<Array<{id:string}>>(),operator=(await first.inject({method:"GET",url:"/api/operators"})).json<Array<{id:string}>>()[0]!;const trailer=trailers[0]!,freeTrailer=trailers[1]!;
-    const shipment=(await first.inject({method:"POST",url:"/api/shipments",payload:{commessa:"COMM-TEST",cliente:"Cliente Test",camion:"C1",plannedDepartureDate:"2026-09-15",transportType:"BILICO_ESSEPI",trailerId:null,carrierId:null}})).json<{id:string}>();
+    const shipment=(await first.inject({method:"POST",url:"/api/shipments",payload:{deliveryAddress:"Via Test 1, 38100 Trento",...({commessa:"COMM-TEST",cliente:"Cliente Test",camion:"C1",plannedDepartureDate:"2026-09-15",transportType:"BILICO_ESSEPI",trailerId:null,carrierId:null})}})).json<{id:string}>();
     const reserved=await first.inject({method:"POST",url:`/api/trailers/${trailer.id}/reservation`,payload:{commessa:"COMM-TEST",cliente:"Cliente Test",carico:"C1",plannedDepartureDate:"2026-09-15"}});const reservation=reserved.json<{status:string;source:string;assignmentId:string;plannedDepartureDate:string}>();assert.equal(reservation.status,"IMPEGNATO");assert.equal(reservation.source,"MANUAL");assert.equal(reservation.plannedDepartureDate,"2026-09-15");
     assert.equal((await first.inject({method:"POST",url:`/api/trailers/${trailer.id}/reservation`,payload:{commessa:"ALTRO",cliente:"Cliente",carico:"C9"}})).statusCode,409);
     const edited=await first.inject({method:"PUT",url:`/api/trailers/${trailer.id}/reservation`,payload:{commessa:"COMM-TEST",cliente:"Cliente Test aggiornato",carico:"C1",plannedDepartureDate:"2026-09-16"}});const editedReservation=edited.json<{cliente:string;plannedDepartureDate:string}>();assert.equal(editedReservation.cliente,"Cliente Test aggiornato");assert.equal(editedReservation.plannedDepartureDate,"2026-09-15");
@@ -998,18 +998,18 @@ test("le pianificazioni validano macro-categoria, dettaglio opzionale e voci dis
     const carrier=(await app.inject({method:"GET",url:"/api/carriers"})).json<Array<{id:string;name:string}>>()[0]!;
     const vehicle=(await app.inject({method:"POST",url:"/api/client-vehicle-types",payload:{name:"Motrice",active:true,sortOrder:0}})).json<{id:string}>();
     const thirdParty=(await app.inject({method:"POST",url:"/api/third-party-transport-modes",payload:{name:"Vettore dedicato",active:true,sortOrder:0}})).json<{id:string}>();
-    const bilico=await app.inject({method:"POST",url:"/api/shipments",payload:{commessa:"MODE-B",cliente:"Cliente",camion:"C1",transportType:"BILICO_ESSEPI",transportDetailId:carrier.id}});
+    const bilico=await app.inject({method:"POST",url:"/api/shipments",payload:{deliveryAddress:"Via Test 1, 38100 Trento",...({commessa:"MODE-B",cliente:"Cliente",camion:"C1",transportType:"BILICO_ESSEPI",transportDetailId:carrier.id})}});
     assert.equal(bilico.statusCode,200);assert.equal(bilico.json<{transportDetailLabel:string}>().transportDetailLabel,carrier.name);
-    const pickup=await app.inject({method:"POST",url:"/api/shipments",payload:{commessa:"MODE-R",cliente:"Cliente",camion:"C1",transportType:"RITIRA_CLIENTE",transportDetailId:vehicle.id}});
+    const pickup=await app.inject({method:"POST",url:"/api/shipments",payload:{deliveryAddress:"Via Test 1, 38100 Trento",...({commessa:"MODE-R",cliente:"Cliente",camion:"C1",transportType:"RITIRA_CLIENTE",transportDetailId:vehicle.id})}});
     assert.equal(pickup.statusCode,200);assert.equal(pickup.json<{transportDetailLabel:string}>().transportDetailLabel,"Motrice");
-    const third=await app.inject({method:"POST",url:"/api/shipments",payload:{commessa:"MODE-T",cliente:"Cliente",camion:"C1",transportType:"TERZI_PER_ESSEPI",transportDetailId:thirdParty.id}});
+    const third=await app.inject({method:"POST",url:"/api/shipments",payload:{deliveryAddress:"Via Test 1, 38100 Trento",...({commessa:"MODE-T",cliente:"Cliente",camion:"C1",transportType:"TERZI_PER_ESSEPI",transportDetailId:thirdParty.id})}});
     assert.equal(third.statusCode,200);assert.equal(third.json<{transportDetailLabel:string}>().transportDetailLabel,"Vettore dedicato");
-    assert.equal((await app.inject({method:"POST",url:"/api/shipments",payload:{commessa:"MODE-OPTIONAL",cliente:"Cliente",camion:"C1",transportType:"TERZI_PER_ESSEPI"}})).statusCode,200);
-    assert.equal((await app.inject({method:"POST",url:"/api/shipments",payload:{commessa:"MODE-BAD",cliente:"Cliente",camion:"C1",transportType:"RITIRA_CLIENTE",transportDetailId:carrier.id}})).statusCode,400);
+    assert.equal((await app.inject({method:"POST",url:"/api/shipments",payload:{deliveryAddress:"Via Test 1, 38100 Trento",...({commessa:"MODE-OPTIONAL",cliente:"Cliente",camion:"C1",transportType:"TERZI_PER_ESSEPI"})}})).statusCode,200);
+    assert.equal((await app.inject({method:"POST",url:"/api/shipments",payload:{deliveryAddress:"Via Test 1, 38100 Trento",...({commessa:"MODE-BAD",cliente:"Cliente",camion:"C1",transportType:"RITIRA_CLIENTE",transportDetailId:carrier.id})}})).statusCode,400);
     await app.inject({method:"PATCH",url:`/api/client-vehicle-types/${vehicle.id}`,payload:{active:false}});
     const pickupRecord=pickup.json<{id:string;transportDetailId:string}>();
     assert.equal((await updatePlan(pickupRecord.id,{commessa:"MODE-R",cliente:"Cliente",camion:"C1",transportType:"RITIRA_CLIENTE",transportDetailId:vehicle.id})).statusCode,200);
-    assert.equal((await app.inject({method:"POST",url:"/api/shipments",payload:{commessa:"MODE-INACTIVE",cliente:"Cliente",camion:"C1",transportType:"RITIRA_CLIENTE",transportDetailId:vehicle.id}})).statusCode,400);
+    assert.equal((await app.inject({method:"POST",url:"/api/shipments",payload:{deliveryAddress:"Via Test 1, 38100 Trento",...({commessa:"MODE-INACTIVE",cliente:"Cliente",camion:"C1",transportType:"RITIRA_CLIENTE",transportDetailId:vehicle.id})}})).statusCode,400);
     const changed=await updatePlan(bilico.json<{id:string}>().id,{commessa:"MODE-B",cliente:"Cliente",camion:"C1",transportType:"RITIRA_CLIENTE",transportDetailId:null});
     assert.equal(changed.statusCode,200);assert.equal(changed.json<{transportDetailId:null}>().transportDetailId,null);
   }finally{await app.close();}
@@ -1298,7 +1298,7 @@ test("elimina atomicamente la commessa 265588 dopo conferma della pianificazione
   const app=await buildApp(config);
   const payload={...importedLoad([importedPanel("139","C7"),importedPanel("140","C7")]),commessa:"265588"};
   const load=(await app.inject({method:"POST",url:"/api/loads/import",payload})).json<Array<{id:string}>>()[0]!;
-  const plan=await app.inject({method:"POST",url:"/api/shipments",payload:{commessa:"265588",cliente:"Cliente Test",camion:"C7",plannedDepartureDate:"2026-08-18",transportType:"BILICO_ESSEPI",trailerId:null,carrierId:null}});
+  const plan=await app.inject({method:"POST",url:"/api/shipments",payload:{deliveryAddress:"Via Test 1, 38100 Trento",...({commessa:"265588",cliente:"Cliente Test",camion:"C7",plannedDepartureDate:"2026-08-18",transportType:"BILICO_ESSEPI",trailerId:null,carrierId:null})}});
   assert.equal(plan.statusCode,200);
   const trailer=(await app.inject({method:"GET",url:"/api/trailers"})).json<Array<{id:string}>>()[0]!;
   assert.equal((await app.inject({method:"POST",url:`/api/trailers/${trailer.id}/reservation`,payload:{commessa:"265588",cliente:"Cliente Test",carico:"C7"}})).statusCode,200);
@@ -1643,7 +1643,7 @@ test("la sessione di carico persiste, si riapre e viene spedita",async()=>{
     assert.equal((await second.inject({method:"POST",url:`/api/loading-sessions/${session.id}/complete`})).json<{stato:string}>().stato,"ATTESA_SPEDIZIONE");
     assert.equal((await second.inject({method:"POST",url:`/api/loading-sessions/${session.id}/reopen`,payload:{note:"Nuova unità"}})).json<{stato:string}>().stato,"ATTESA_SPEDIZIONE");
     await second.inject({method:"POST",url:`/api/loading-sessions/${session.id}/complete`});
-    const shipment=(await second.inject({method:"POST",url:"/api/shipments",payload:{loadId:load.id,commessa:"COMM-TEST",cliente:"Cliente Test",camion:"C1",plannedDepartureDate:"2026-09-15",transportType:"BILICO_ESSEPI",trailerId:null,carrierId:null}})).json<{id:string;shipmentStatus:string}>();assert.equal(shipment.shipmentStatus,"PRONTA");
+    const shipment=(await second.inject({method:"POST",url:"/api/shipments",payload:{deliveryAddress:"Via Test 1, 38100 Trento",...({loadId:load.id,commessa:"COMM-TEST",cliente:"Cliente Test",camion:"C1",plannedDepartureDate:"2026-09-15",transportType:"BILICO_ESSEPI",trailerId:null,carrierId:null})}})).json<{id:string;shipmentStatus:string}>();assert.equal(shipment.shipmentStatus,"PRONTA");
     seedDepartureDdtForApp(second,session.id,carrier.id);
     const shipped=await second.inject({method:"POST",url:`/api/loading-sessions/${session.id}/ship`,payload:{carrierId:carrier.id}});assert.equal(shipped.json<{stato:string;carrierId:string}>().stato,"SPEDITO");assert.equal(shipped.json<{carrierId:string}>().carrierId,carrier.id);const departedPlan=(await second.inject({method:"GET",url:"/api/shipments"})).json<Array<{id:string;shipmentStatus:string;operationalStatus:string;carrierId:string;actualDepartureDate:string|null}>>().find(item=>item.id===shipment.id)!;assert.equal(departedPlan.shipmentStatus,"IN_VIAGGIO");assert.equal(departedPlan.operationalStatus,"SPEDITO");assert.equal(departedPlan.carrierId,carrier.id);assert.ok(departedPlan.actualDepartureDate);
     const travelling=(await second.inject({method:"GET",url:"/api/transports"})).json<Array<{id:string;status:string;departedAt:string;availableFrom:string}>>().find(item=>item.id===trailer.id);
@@ -1727,7 +1727,7 @@ test("rientra in una sessione parziale esistente e continua la stessa storia ope
 
 test("il ritiro diretto salva la partenza effettiva e conclude la spedizione",async()=>{
   const app=await buildApp(config);
-  try{const operator=(await app.inject({method:"GET",url:"/api/operators"})).json<Array<{id:string}>>()[0]!,carrier=(await app.inject({method:"GET",url:"/api/carriers"})).json<Array<{id:string}>>()[0]!,load=(await app.inject({method:"POST",url:"/api/loads/import",payload:importedLoad([importedPanel("DIRECT-1","C1")])})).json<Array<{id:string;pannelli:Array<{id:string}>}>>()[0]!;await app.inject({method:"PATCH",url:`/api/panels/${load.pannelli[0]!.id}/close-single`,payload:{operatorId:operator.id}});const session=(await app.inject({method:"POST",url:`/api/loads/${load.id}/loading-session`,payload:{operatorId:operator.id,destinationType:"TRASPORTATORE",carrierId:carrier.id}})).json<{id:string}>();await app.inject({method:"POST",url:`/api/loading-sessions/${session.id}/units`,payload:{unitType:"PANEL",panelId:load.pannelli[0]!.id,operatorId:operator.id}});const shipment=(await app.inject({method:"POST",url:"/api/shipments",payload:{loadId:load.id,commessa:"COMM-TEST",cliente:"Cliente Test",camion:"C1",plannedDepartureDate:"2026-09-15",transportType:"RITIRA_CLIENTE",trailerId:null,carrierId:null}})).json<{id:string}>();seedDepartureDdtForApp(app,session.id);assert.equal((await app.inject({method:"POST",url:`/api/loading-sessions/${session.id}/ship`,payload:{carrierId:carrier.id}})).json<{stato:string}>().stato,"SPEDITO");const departed=(await app.inject({method:"GET",url:"/api/shipments"})).json<Array<{id:string;shipmentStatus:string;actualDepartureDate:string|null}>>().find(item=>item.id===shipment.id)!;assert.equal(departed.shipmentStatus,"CONCLUSA");assert.ok(departed.actualDepartureDate);}finally{await app.close();}
+  try{const operator=(await app.inject({method:"GET",url:"/api/operators"})).json<Array<{id:string}>>()[0]!,carrier=(await app.inject({method:"GET",url:"/api/carriers"})).json<Array<{id:string}>>()[0]!,load=(await app.inject({method:"POST",url:"/api/loads/import",payload:importedLoad([importedPanel("DIRECT-1","C1")])})).json<Array<{id:string;pannelli:Array<{id:string}>}>>()[0]!;await app.inject({method:"PATCH",url:`/api/panels/${load.pannelli[0]!.id}/close-single`,payload:{operatorId:operator.id}});const session=(await app.inject({method:"POST",url:`/api/loads/${load.id}/loading-session`,payload:{operatorId:operator.id,destinationType:"TRASPORTATORE",carrierId:carrier.id}})).json<{id:string}>();await app.inject({method:"POST",url:`/api/loading-sessions/${session.id}/units`,payload:{unitType:"PANEL",panelId:load.pannelli[0]!.id,operatorId:operator.id}});const shipment=(await app.inject({method:"POST",url:"/api/shipments",payload:{deliveryAddress:"Via Test 1, 38100 Trento",...({loadId:load.id,commessa:"COMM-TEST",cliente:"Cliente Test",camion:"C1",plannedDepartureDate:"2026-09-15",transportType:"RITIRA_CLIENTE",trailerId:null,carrierId:null})}})).json<{id:string}>();seedDepartureDdtForApp(app,session.id);assert.equal((await app.inject({method:"POST",url:`/api/loading-sessions/${session.id}/ship`,payload:{carrierId:carrier.id}})).json<{stato:string}>().stato,"SPEDITO");const departed=(await app.inject({method:"GET",url:"/api/shipments"})).json<Array<{id:string;shipmentStatus:string;actualDepartureDate:string|null}>>().find(item=>item.id===shipment.id)!;assert.equal(departed.shipmentStatus,"CONCLUSA");assert.ok(departed.actualDepartureDate);}finally{await app.close();}
 });
 
 test("aggiornare la distinta blocca la rimozione di un pannello già caricato",async()=>{
@@ -1750,7 +1750,7 @@ for(const deleteOrder of [false,true])test("audit reversibile 265587 e pianifica
   try{
     const load=(await app.inject({method:"POST",url:"/api/loads/import",payload:{...importedLoad([importedPanel("1","C1-")]),commessa:"265587"}})).json<Array<{id:string;pannelli:Array<{id:string}>}>>()[0]!;
     const input={loadId:load.id,commessa:"265587",cliente:"Cliente Test",camion:"C1-",plannedDepartureDate:"2026-09-20",transportType:"RITIRA_CLIENTE"};
-    const plan=(await app.inject({method:"POST",url:"/api/shipments",payload:input})).json<{id:string;updatedAt:string}>();
+    const plan=(await app.inject({method:"POST",url:"/api/shipments",payload:{deliveryAddress:"Via Test 1, 38100 Trento",...(input)}})).json<{id:string;updatedAt:string}>();
     assert.equal((await app.inject({method:"PUT",url:`/api/shipments/${plan.id}`,payload:{...input,plannedDepartureDate:"2026-09-21",expectedUpdatedAt:plan.updatedAt}})).statusCode,200);
     const trailer=(await app.inject({method:"GET",url:"/api/trailers"})).json<Array<{id:string}>>()[0]!;
     assert.equal((await app.inject({method:"POST",url:`/api/trailers/${trailer.id}/reservation`,payload:{commessa:"265587",cliente:"Cliente Test",carico:"C1",plannedDepartureDate:"2026-09-21"}})).statusCode,200);
@@ -1775,7 +1775,7 @@ for(const marker of ["event","shippedAt","SPEDITO"])test("blocca storico definit
   const app=await buildApp({...config,databasePath});const db=new DatabaseSync(databasePath);
   try{
     const load=(await app.inject({method:"POST",url:"/api/loads/import",payload:importedLoad([importedPanel("1","C1")])})).json<Array<{id:string}>>()[0]!;
-    const plan=(await app.inject({method:"POST",url:"/api/shipments",payload:{loadId:load.id,commessa:"TEST",cliente:"Test",camion:"C1",plannedDepartureDate:"2026-09-20",transportType:"RITIRA_CLIENTE"}})).json<{id:string}>();
+    const plan=(await app.inject({method:"POST",url:"/api/shipments",payload:{deliveryAddress:"Via Test 1, 38100 Trento",...({loadId:load.id,commessa:"TEST",cliente:"Test",camion:"C1",plannedDepartureDate:"2026-09-20",transportType:"RITIRA_CLIENTE"})}})).json<{id:string}>();
     if(marker==="event")db.prepare("INSERT INTO OperationalEvents(id,loadId,type,timestamp) VALUES(?,?,'PARTENZA_CONFERMATA',?)").run(crypto.randomUUID(),load.id,"2026-09-02T14:00:00Z");
     else if(marker==="SPEDITO")db.prepare("UPDATE Loads SET stato='SPEDITO' WHERE id=?").run(load.id);
     else{
@@ -1940,7 +1940,7 @@ test("collegamento esplicito: ID, conflitti, preservazione e importazioni parzia
   try {
     const input={commessa:"LINK-SAFE",cliente:"Test",transportType:"RITIRA_CLIENTE",notes:"Conservare"};
     const create=async(extra:Record<string,unknown>={})=>{
-      const response=await app.inject({method:"POST",url:"/api/shipments",payload:{...input,...extra}});
+      const response=await app.inject({method:"POST",url:"/api/shipments",payload:{deliveryAddress:"Via Test 1, 38100 Trento",...({...input,...extra})}});
       assert.equal(response.statusCode,200);return response.json<ShipmentRecord>();
     };
     const read=async()=>(await app.inject({method:"GET",url:"/api/shipments"})).json<ShipmentRecord[]>();
@@ -1968,7 +1968,7 @@ test("collegamento esplicito: ID, conflitti, preservazione e importazioni parzia
     for(let i=0;i<2;i++)assert.equal((await app.inject({method:"PUT",url:`/api/orders/${input.commessa}/import`,payload:multi})).statusCode,200);
     assert.deepEqual((await read()).filter(p=>p.persisted),snapshot);
     const third=await create({camion:"C3"});
-    assert.equal((await app.inject({method:"POST",url:"/api/shipments",payload:{...input,camion:"C3"}})).statusCode,409);
+    assert.equal((await app.inject({method:"POST",url:"/api/shipments",payload:{deliveryAddress:"Via Test 1, 38100 Trento",...({...input,camion:"C3"})}})).statusCode,409);
     assert.equal((await read()).find(p=>p.id===third.id)!.loadId,null);
   } finally {await app.close();}
 });

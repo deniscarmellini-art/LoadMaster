@@ -92,7 +92,7 @@ test("customer recognition API: linked import beats form name; association survi
     const imported=await app.inject({method:"POST",url:"/api/loads/import",payload:{commessa:"SL-2604",cliente:"Linea  Forma Srl",numeroCliente:"",riferimentoOrdine:"ORD-TEST",pannelli:[{numeroPannello:"E1",numeroCliente:"",numeroMasterPanel:"1",camion:"DELTA-04",lato1:"",lato2:"",tipoPannello:"CLT",quantita:1,spessore:140,lunghezza:4000,altezza:2000,superficie:8,volume:1.12,peso:560}]}});
     assert.equal(imported.statusCode,201,imported.body);
     const input={loadId:imported.json()[0].id,commessa:"SL-2604",cliente:"Nome form differente",camion:"DELTA-04",transportType:"RITIRA_CLIENTE",customerId:null};
-    const saved=await app.inject({method:"POST",url:"/api/shipments",payload:input});
+    const saved=await app.inject({method:"POST",url:"/api/shipments",payload:{deliveryAddress:"Via Test 1, 38100 Trento",...(input)}});
     assert.equal(saved.statusCode,200,saved.body);assert.equal(saved.json().customerId,null);
     const confirmed=await app.inject({method:"PUT",url:`/api/shipments/${saved.json().id}`,payload:{...input,customerId:customer.json().id,expectedUpdatedAt:saved.json().updatedAt}});
     assert.equal(confirmed.statusCode,200,confirmed.body);assert.equal(confirmed.json().customerId,customer.json().id);

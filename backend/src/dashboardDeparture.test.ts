@@ -14,7 +14,7 @@ test("Dashboard: servizio esistente, due conferme concorrenti, calendario/storic
     const op=String(db.prepare("SELECT id FROM Operators WHERE active=1 LIMIT 1").get()!.id);
     const imported=await first.inject({method:"POST",url:"/api/loads/import",payload:{commessa:"DASHBOARD-TEST",cliente:"Cliente test",numeroCliente:"",riferimentoOrdine:"TEST",pannelli:[{numeroPannello:"1",numeroCliente:"",numeroMasterPanel:"1",camion:"C1",lato1:"",lato2:"",tipoPannello:"CLT",quantita:1,spessore:100,lunghezza:1000,altezza:1000,superficie:1,volume:.1,peso:50}]}});
     assert.equal(imported.statusCode,201);const load=imported.json()[0];
-    const plan=await first.inject({method:"POST",url:"/api/shipments",payload:{loadId:load.id,commessa:load.commessa,cliente:load.cliente,camion:load.camion,transportType:"RITIRA_CLIENTE"}});assert.equal(plan.statusCode,200);
+    const plan=await first.inject({method:"POST",url:"/api/shipments",payload:{deliveryAddress:"Via Test 1, 38100 Trento",...({loadId:load.id,commessa:load.commessa,cliente:load.cliente,camion:load.camion,transportType:"RITIRA_CLIENTE"})}});assert.equal(plan.statusCode,200);
     const created=await first.inject({method:"POST",url:`/api/loads/${load.id}/loading-session`,payload:{operatorId:op,destinationType:"TRASPORTATORE",transportMode:"RITIRA_CLIENTE"}});assert.equal(created.statusCode,201);const session=created.json();
     assert.equal((await first.inject({method:"PATCH",url:`/api/panels/${load.pannelli[0].id}/close-single`,payload:{operatorId:op}})).statusCode,200);
     assert.equal((await first.inject({method:"POST",url:`/api/loading-sessions/${session.id}/units`,payload:{operatorId:op,unitType:"PANEL",panelId:load.pannelli[0].id}})).statusCode,200);

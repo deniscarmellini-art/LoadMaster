@@ -1,3 +1,6 @@
+import { isShipmentDeliveryAddressValid, shipmentDeliveryAddressRequiredMessage } from "../services/shipmentDeliveryAddress";
+import ContentCopyIcon from "@mui/icons-material/ContentCopy";
+import { duplicateShipmentInput, canonicalShipmentTruck, shipmentPlanningConflict, unplannedImportedTrucks, createShipmentSubmissionGate } from "../services/shipmentDuplication";
 import { normalizeShipmentPlanningInput } from "../services/shipmentPlanningInput";
 import DeliveryProgramExport from "../components/shipments/DeliveryProgramExport";
 import { filterShipmentList } from "../services/shipmentListFilters";
@@ -140,7 +143,7 @@ export default function Shipments({
   const [view, setView] = useState<"list" | "calendar">("calendar");
   const [calendarDate, setCalendarDate] = useState<string | null>(null);
   const [movedItems,setMovedItems]=useState<Record<string,ShipmentItem>>({});
-  const visibleItems=useMemo(()=>items.map(item=>{const moved=movedItems[item.id];return moved&&(moved.updatedAt??"")>(item.updatedAt??"")?moved:item;}),[items,movedItems]);
+  const visibleItems=useMemo(()=>[...items.map(item=>{const moved=movedItems[item.id];return moved&&(moved.updatedAt??"")>(item.updatedAt??"")?moved:item;}),...Object.values(movedItems).filter(item=>!items.some(current=>current.id===item.id))],[items,movedItems]);
   const hasDeparted = (item: ShipmentItem) => shipmentHasDeparted(item) || shipmentHasDeparted(items.find(current=>current.id===item.id) ?? item) || shipmentHasDeparted(visibleItems.find(current=>current.id===item.id) ?? item);
   const reschedule=async(item:ShipmentItem,date:string)=>{
     if(hasDeparted(item))throw new Error("La spedizione è già partita.");
@@ -158,9 +161,18 @@ export default function Shipments({
       severity: "success" | "error";
       text: string;
     } | null>(null);
+  const [duplicateSource,setDuplicateSource]=useState<ShipmentItem|null>(null);
+  const [creationLoad,setCreationLoad]=useState<ShipmentItem|null>(null);
+  const [saving,setSaving]=useState(false);
+  const [addressTouched,setAddressTouched]=useState(false);
+  const submissionGate=useRef(createShipmentSubmissionGate());
   const initialShipmentHandled = useRef<string | null>(null);
-  const closeEditor = useCallback(() => {
+  const closeEditor = useCallback((force?: unknown) => {
+    if (submissionGate.current.busy && force !== true) return;
     setEditing(null);
+    setDuplicateSource(null);
+    setAddressTouched(false);
+    setCreationLoad(null);
     setReadOnlyDashboardDetail(false);
     if (initialShipmentHandled.current) {
       initialShipmentHandled.current = null;
@@ -196,6 +208,10 @@ export default function Shipments({
   );
   const open = (item?: ShipmentItem, date?: string, readOnly=false) => {
     if(item && hasDeparted(item) && !readOnly)return;
+    setNotice(null);
+    setAddressTouched(false);
+    setDuplicateSource(null);
+    setCreationLoad(null);
     setReadOnlyDashboardDetail(readOnly);
     setCalendarDate(date ?? null);
     setEditing(item ?? "new");
@@ -231,43 +247,42 @@ export default function Shipments({
     open(shipment, undefined, departed);
   }, [initialShipmentId, items]);
   const valid = Boolean(
-    form.commessa?.trim() && form.cliente?.trim() && form.transportType,
+    form.commessa?.trim() && form.cliente?.trim() && form.transportType && isShipmentDeliveryAddressValid(form.deliveryAddress),
   );
-  const save = async () => {
-    if (!valid || readOnlyDashboardDetail) return;
-    if(editing && editing!=="new" && hasDeparted(editing))return;
-    try {
-      let saved: ShipmentItem | undefined;
-      if (editing === "new" || (editing && !editing.persisted))
-        saved = await createShipment({
-          ...form,
-          trailerId: null,
-          carrierId: null,
-          loadId: editing === "new" ? null : editing.loadId,
-        });
-      else if (editing) {
-        if (!editing.updatedAt) {
-          setNotice({ severity: "error", text: "Revisione non disponibile. Ricarica i dati prima di salvare la pianificazione." });
-          return;
+  const duplicate = (source:ShipmentItem, allItems:readonly ShipmentItem[]=visibleItems) => {
+    setReadOnlyDashboardDetail(false);setCalendarDate(null);setEditing("new");setCreationLoad(null);
+    setAddressTouched(false);setDuplicateSource(source);setForm(duplicateShipmentInput(source,allItems));setNotice(null);
+  };
+  const save = async (again=false) => {
+    if (!valid || readOnlyDashboardDetail || !editing) return;
+    if(editing!=="new" && hasDeparted(editing))return;
+    await submissionGate.current.run(async()=>{
+      setSaving(true);
+      try {
+        const creating=editing==="new" || !editing.persisted;
+        const input={...form,camion:form.camion?canonicalShipmentTruck(form.camion):form.camion,trailerId:null,carrierId:null,
+          loadId:editing==="new"?creationLoad?.loadId??null:editing.loadId};
+        const conflict=shipmentPlanningConflict(visibleItems,input,creating?undefined:editing.id);
+        if(conflict)throw new Error(`Esiste già una spedizione per la commessa ${form.commessa}, camion ${form.camion}. Selezionare un altro camion.`);
+        let saved:ShipmentItem;
+        if(creating)saved=await createShipment(input);
+        else{
+          if(!editing.updatedAt)throw new Error("Revisione non disponibile. Ricarica i dati prima di salvare la pianificazione.");
+          saved=await updateShipment(editing.id,{...input,expectedUpdatedAt:editing.updatedAt});
         }
-        saved = await updateShipment(editing.id, {
-          ...form,
-          trailerId: null,
-          carrierId: null,
-          expectedUpdatedAt: editing.updatedAt,
-        });
-      }
-      await onRefresh();
-      closeEditor();
-      setNotice({ severity: "success", text: !saved?.customerId
-        ? "Pianificazione salvata senza collegamento cliente. Per il DDT selezionare e confermare il cliente anagrafico."
-        : "Pianificazione salvata." });
-    } catch (error) {
-      setNotice({
-        severity: "error",
-        text: error instanceof ApiClientError ? error.message : "Impossibile salvare la pianificazione.",
-      });
-    }
+        setMovedItems(current=>({...current,[saved.id]:saved}));
+        let refreshWarning="";
+        try{await onRefresh();}catch{refreshWarning=" Spedizione salvata, aggiornamento dati non riuscito: non ripetere il salvataggio della stessa spedizione.";}
+        if(again&&creating)duplicate(saved,[...visibleItems.filter(item=>item.id!==saved.id),saved]);
+        else closeEditor(true);
+        setNotice({severity:refreshWarning?"error":"success",text:(saved.customerId?"Pianificazione salvata.":"Pianificazione salvata senza collegamento cliente. Per il DDT selezionare e confermare il cliente anagrafico.")+refreshWarning});
+      }catch(error){
+        const message=error instanceof ApiClientError&&error.code==="SHIPMENT_DUPLICATE"
+          ? `Esiste già una spedizione per la commessa ${form.commessa}, camion ${form.camion}. Selezionare un altro camion.`
+          : error instanceof Error?error.message:"Impossibile salvare la pianificazione.";
+        setNotice({severity:"error",text:message});
+      }finally{setSaving(false);}
+    });
   };
   const remove = async (item: ShipmentItem) => {
     if(hasDeparted(item))return;
@@ -432,7 +447,7 @@ export default function Shipments({
                 </TableRow></TableHead>
                 <TableBody>{sorted.map(item => {
                   const detail=listDetails.get(item.id)!;
-                  return <TableRow key={item.id}>
+                  return <TableRow key={item.id} hover tabIndex={0} onClick={()=>open(item,undefined,hasDeparted(item))} onKeyDown={event=>{if(event.target===event.currentTarget&&(event.key==="Enter"||event.key===" ")){event.preventDefault();open(item,undefined,hasDeparted(item));}}} sx={{cursor:"pointer"}}>
                     <TableCell>{item.commessa || "—"}</TableCell>
                     <TableCell>{item.cliente?.trim() || "—"}</TableCell>
                     <TableCell>{item.camion?.trim() || "—"}</TableCell>
@@ -459,14 +474,15 @@ export default function Shipments({
           slotProps={{paper:{sx:{width:{xs:"calc(100% - 16px)",sm:780},maxWidth:"calc(100% - 32px)",maxHeight:"calc(100% - 32px)",m:2}}}}
         >
           <DialogTitle sx={{py:1.5}}>
-            {readOnlyDashboardDetail
+            {duplicateSource && editing==="new" ? "Duplica spedizione" : readOnlyDashboardDetail
               ? "Dettaglio spedizione"
               : editing === "new" || (editing && !editing.persisted)
               ? "Pianifica spedizione"
               : "Modifica pianificazione"}
           </DialogTitle>
           {notice?.severity === "error" && <Alert severity="error" sx={{mx:{xs:2,sm:3},mb:1,flexShrink:0}}>{notice.text}</Alert>}
-          <DialogContent sx={{px:{xs:2,sm:3},py:1,minHeight:0}}>
+          <DialogContent inert={saving} sx={{px:{xs:2,sm:3},py:1,minHeight:0}}>
+            {duplicateSource&&editing==="new"&&<Alert severity="info" sx={{mb:1}}>Origine: {duplicateSource.commessa} / {duplicateSource.camion??"—"} / {duplicateSource.cliente}. Nuova pianificazione indipendente, non ancora salvata.</Alert>}
             <Box sx={{ display: "grid", gridTemplateColumns:{xs:"minmax(0,1fr)",sm:"repeat(2,minmax(0,1fr))"}, gap:1.25, pt:.5, "& > .MuiFormControl-root":{minWidth:0} }}>
               {calendarDate && <Autocomplete
                 size="small"
@@ -479,13 +495,19 @@ export default function Shipments({
                 renderInput={(params) => <TextField {...params} size="small" label="Carico da pianificare" />}
                 noOptionsText="Nessun carico da pianificare"
               />}
+              {editing==="new"&&<Autocomplete size="small" sx={{gridColumn:"1 / -1"}}
+                options={unplannedImportedTrucks(visibleItems,form.commessa)} value={creationLoad}
+                isOptionEqualToValue={(a,b)=>a.loadId===b.loadId}
+                getOptionLabel={item=>[item.commessa,item.camion,item.cliente].filter(Boolean).join(" · ")}
+                onChange={(_,item)=>{setCreationLoad(item);if(item)setForm({...form,commessa:item.commessa,cliente:item.cliente,camion:item.camion});}}
+                renderInput={params=><TextField {...params} label="Carico importato da collegare (scelta esplicita)" helperText={creationLoad?`Al salvataggio sarà collegato il carico ${creationLoad.camion}, ID ${creationLoad.loadId}.`:"Camion importati ancora da pianificare. Nessun collegamento automatico."}/>}/>}
               <TextField
                 size="small"
                 required
                 label="Commessa"
                 disabled={readOnlyDashboardDetail || (editing !== "new" && Boolean(editing?.loadId))}
                 value={form.commessa}
-                onChange={(e) => setForm({ ...form, commessa: e.target.value })}
+                onChange={(e) => {setCreationLoad(null);setForm({ ...form, commessa: e.target.value });}}
               />
               <TextField
                 size="small"
@@ -493,7 +515,7 @@ export default function Shipments({
                 label="Cliente"
                 disabled={readOnlyDashboardDetail || (editing !== "new" && Boolean(editing?.loadId))}
                 value={form.cliente}
-                onChange={(e) => setForm({ ...form, cliente: e.target.value })}
+                onChange={(e) => {setCreationLoad(null);setForm({ ...form, cliente: e.target.value });}}
               />
               {editing!==null && <ShipmentCustomerPicker readOnly={readOnlyDashboardDetail} value={form.customerId} customerName={editing!=="new"&&editing.loadId?editing.cliente:form.cliente} onChange={customerId=>setForm({...form,customerId})}/>}
               <TextField
@@ -508,18 +530,22 @@ export default function Shipments({
                 label="Carico / Camion"
                 disabled={editing !== "new" && Boolean(editing?.loadId)}
                 value={form.camion ?? ""}
-                onChange={(e) => setForm({ ...form, camion: e.target.value })}
+                onChange={(e) => {setCreationLoad(null);setForm({ ...form, camion: e.target.value });}}
               />
               <TextField
                 size="small"
                 label="Indirizzo di consegna"
+                required
+                error={!readOnlyDashboardDetail&&addressTouched&&!isShipmentDeliveryAddressValid(form.deliveryAddress)}
+                helperText={!readOnlyDashboardDetail&&addressTouched&&!isShipmentDeliveryAddressValid(form.deliveryAddress)?shipmentDeliveryAddressRequiredMessage:undefined}
+                onBlur={()=>setAddressTouched(true)}
                 disabled={readOnlyDashboardDetail}
                 sx={{gridColumn:"1 / -1"}}
                 multiline
                 minRows={2}
                 maxRows={3}
                 value={form.deliveryAddress ?? ""}
-                onChange={(event) => setForm({ ...form, deliveryAddress: event.target.value })}
+                onChange={(event) => {setAddressTouched(true);setForm({ ...form, deliveryAddress: event.target.value });}}
               />
               <DatePicker
                 label="Partenza prevista"
@@ -606,11 +632,13 @@ export default function Shipments({
           {!readOnlyDashboardDetail&&editing!=="new"&&editing?.persisted&&<Box sx={{mt:1.5,pt:1,borderTop:1,borderColor:"divider"}}><Button color="error" variant="outlined" startIcon={<DeleteOutlinedIcon/>} onClick={()=>setDeleteItem(editing)}>Elimina spedizione</Button></Box>}
           {editing && editing!=="new" && <Stack direction="row" sx={{mt:1,gap:1,flexWrap:"wrap",alignItems:"center"}}>{planningDirty&&<Typography variant="caption" color="text.secondary">Salva le modifiche prima di collegare il carico.</Typography>}</Stack>}
           </DialogContent>
-          <DialogActions sx={{px:{xs:2,sm:3},py:1.25,flexShrink:0,borderTop:1,borderColor:"divider"}}>
-            <Button onClick={closeEditor}>{readOnlyDashboardDetail ? "Chiudi" : "Annulla"}</Button>
+          <DialogActions sx={{px:{xs:2,sm:3},py:1.25,flexShrink:0,flexWrap:"wrap",gap:.75,borderTop:1,borderColor:"divider"}}>
+            {editing&&editing!=="new"&&<Button disabled={saving} startIcon={<ContentCopyIcon/>} onClick={()=>duplicate(editing)}>Duplica spedizione</Button>}
+            <Button disabled={saving} onClick={closeEditor}>{readOnlyDashboardDetail ? "Chiudi" : "Annulla"}</Button>
+            {!readOnlyDashboardDetail&&(editing==="new"||!!editing&&!editing.persisted)&&<Button disabled={!valid||saving} startIcon={<ContentCopyIcon/>} onClick={()=>void save(true)}>Salva e duplica</Button>}
             {!readOnlyDashboardDetail && <Button
               variant="contained"
-              disabled={!valid}
+              disabled={!valid||saving}
               onClick={() => void save()}
             >
               Salva

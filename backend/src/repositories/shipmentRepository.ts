@@ -328,23 +328,12 @@ export class ShipmentRepository {
     if(loadId)this.db.prepare("INSERT INTO OperationalEvents(id,loadId,type,timestamp,note) VALUES(?,?,?,?,?)").run(crypto.randomUUID(),loadId,type,timestamp,JSON.stringify(details));
   }
   private assertUnique(input: ShipmentInput, exclude?: string) {
-    if (
-      input.loadId &&
-      this.db
-        .prepare(
-          "SELECT 1 FROM ShipmentPlans WHERE loadId=? AND id<>COALESCE(?,'')",
-        )
-        .get(input.loadId, exclude ?? null)
-    )
-      throw new Error("SHIPMENT_DUPLICATE");
-    if (
-      !input.loadId &&
-      this.db
-        .prepare(
-          "SELECT 1 FROM ShipmentPlans WHERE loadId IS NULL AND UPPER(TRIM(manualCommessa))=UPPER(TRIM(?)) AND UPPER(REPLACE(REPLACE(TRIM(COALESCE(manualCarico,'')),' ',''),'-',''))=? AND id<>COALESCE(?,'')",
-        )
-        .get(input.commessa, norm(input.camion ?? ""), exclude ?? null)
-    )
+    // Both manual and linked plans compete for the same order/truck, inside BEGIN IMMEDIATE.
+    const linked=input.loadId?this.db.prepare("SELECT commessa,camion FROM Loads WHERE id=?").get(input.loadId):undefined;
+    const order=String(linked?.commessa??input.commessa).trim().toLocaleUpperCase("it-IT");
+    const truck=norm(String(linked?.camion??input.camion??""));
+    const existing=this.db.prepare("SELECT p.id,p.loadId,COALESCE(l.commessa,p.manualCommessa) commessa,COALESCE(l.camion,p.manualCarico) camion FROM ShipmentPlans p LEFT JOIN Loads l ON l.id=p.loadId WHERE p.id<>COALESCE(?,'')").all(exclude??null);
+    if(existing.some(p=>(input.loadId&&p.loadId===input.loadId)||(String(p.commessa??"").trim().toLocaleUpperCase("it-IT")===order&&norm(String(p.camion??""))===truck)))
       throw new Error("SHIPMENT_DUPLICATE");
   }
   private map = (v: unknown, persisted: boolean): ShipmentRecord => {

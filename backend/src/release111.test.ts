@@ -23,7 +23,7 @@ for (const environment of ["test", "production"] as const) {
       const customer = await app.inject({ method: "POST", url: "/api/customers", payload: { ...fields, denominazione: "Cliente 111 SRL", partitaIva: "00123456789" } });
       assert.equal(customer.statusCode, 201, customer.body);
       const input = { commessa: "RELEASE-111", cliente: "Cliente 111 SRL", camion: "C1", transportType: "RITIRA_CLIENTE" };
-      const create = await app.inject({ method: "POST", url: "/api/shipments", payload: input });
+      const create = await app.inject({ method: "POST", url: "/api/shipments", payload: {deliveryAddress:"Via Test 1, 38100 Trento",...(input)} });
       assert.equal(create.statusCode, 200, create.body);
       assert.equal(create.json().customerId, null, "Omission must not silently associate the matching customer");
       const id = create.json().id;

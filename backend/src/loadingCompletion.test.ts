@@ -25,7 +25,7 @@ for (const mode of ["BILICO_ESSEPI", "RITIRA_CLIENTE", "TERZI_PER_ESSEPI"] as co
       const payload={commessa:"COMPLETION-TEST",cliente:"Test",numeroCliente:"",riferimentoOrdine:"TEST",pannelli:[{numeroPannello:"E1",numeroCliente:"",numeroMasterPanel:"1",camion:"C1",lato1:"",lato2:"",tipoPannello:"CLT",quantita:1,spessore:100,lunghezza:1000,altezza:1000,superficie:1,volume:.1,peso:50}]};
       const imported=await app.inject({method:"POST",url:"/api/loads/import",payload});assert.equal(imported.statusCode,201);
       const load=imported.json<Array<{id:string;pannelli:Array<{id:string}>}>>()[0]!;
-      const planned=await app.inject({method:"POST",url:"/api/shipments",payload:{loadId:load.id,commessa:payload.commessa,cliente:payload.cliente,camion:"C1",transportType:mode,...(mode==="TERZI_PER_ESSEPI"?{plannedCarrierId:carrierId}:{})}});
+      const planned=await app.inject({method:"POST",url:"/api/shipments",payload:{deliveryAddress:"Via Test 1, 38100 Trento",...({loadId:load.id,commessa:payload.commessa,cliente:payload.cliente,camion:"C1",transportType:mode,...(mode==="TERZI_PER_ESSEPI"?{plannedCarrierId:carrierId}:{})})}});
       assert.equal(planned.statusCode,200);const planId=planned.json<{id:string}>().id;
       if(mode==="BILICO_ESSEPI")assert.equal((await app.inject({method:"POST",url:`/api/trailers/${trailerId}/reservation`,payload:{commessa:payload.commessa,cliente:payload.cliente,carico:"C1"}})).statusCode,200);
       const created=await app.inject({method:"POST",url:`/api/loads/${load.id}/loading-session`,payload:{operatorId,destinationType:mode==="BILICO_ESSEPI"?"RIMORCHIO_ESSEPI":"TRASPORTATORE",transportMode:mode,...(mode==="BILICO_ESSEPI"?{carrierId}:mode==="TERZI_PER_ESSEPI"?{transportDetailId:detailId}:{})}});
